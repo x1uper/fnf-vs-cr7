@@ -15,7 +15,14 @@ Hace las mismas ediciones (es idempotente) y avisa si no encuentra algun ancla.
 Tambien hay `cr7_psx_port.patch` (git apply).
 
 ## Compilar
-Igual que siempre (ver COMPILE.md): `make clean && make`. Necesitas PsyQ en `mips/psyq`.
+### En GitHub (automatico)
+El zip incluye `.github/workflows/build.yml`. Al subir el repo, ve a la pestana **Actions** ->
+"Build PSXFunkin (CR7)" (o dale *Run workflow*). Instala el toolchain MIPS, baja PsyQ,
+convierte los assets, compila y genera `funkin.bin` + `funkin.cue`, que bajas desde
+"Artifacts" al final de la corrida.
+
+### En tu PC
+Ver COMPILE.md: `make -f Makefile.tools && make -f Makefile.assets && make`. Necesitas PsyQ en `mips/psyq`.
 
 ## Archivos nuevos
 - src/cr7/cr7.c, cr7.h ............ semana/stage (eventos, letras, flashes, health drain)
@@ -37,6 +44,7 @@ Igual que siempre (ver COMPILE.md): `make clean && make`. Necesitas PsyQ en `mip
 - NO portado: personaje "liricas" (sprite 8192x8192, no cabe en VRAM; sustituido por
   texto), zooms con tween, camera bumps extra, middlescroll/fades finales, scripts
   movecam/noteMoveOnPress, video cr7.mp4 (no se usa en el mod), BF->GF swap.
+- Se agrego `.github/workflows/build.yml` (compilacion automatica en GitHub Actions).
 - Se agrego `stage.hide_hud` al engine (stage.h/stage.c) para esconder la barra.
 
 ## Sin probar en hardware
