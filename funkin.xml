@@ -12,6 +12,7 @@
 			volume_set    = "PSXFUNKIN"
 			publisher     = "CUCKYDEV"
 			copyright     = "NINJAMUFFIN99"
+			data_preparer = "NOW TAKE THE WATERMARK OUT OF ELF2X YA DUMMY"
 		/>
 		<license file="licensea.dat"/>
 		
@@ -19,99 +20,67 @@
 		<directory_tree>
 			<!-- System -->
 			<file name = "system.cnf" type = "data" source = "iso/system.cnf"/>
-			<file name = "SCUS_540.21" type = "data" source = "funkin.ps-exe"/>
-			<file name = "save16.tim" type = "data" source = "iso/save16.tim"/>
+			<file name = "SCUS_000.00" type = "data" source = "funkin.ps-exe"/>
 			
 			<!-- Menu assets -->
 			<dir name = "menu">
-				<file name = "loading.tim" type = "data" source = "iso/images/loading.tim"/>
-				<file name = "menu.arc" type = "data" source = "iso/images/menu/menu.arc"/>
+				<!-- Overlay -->
+				<file name = "menu.exe" type = "data" source = "iso/menu/menu.exe"/>
+				<file name = "menu.mus" type = "data" source = "iso/music/freakyMenu/freakyMenu.mus"/>
 			</dir>
 			
-			<!-- Fonts -->
-			<dir name = "font">
-				<file name = "fonts.tim" type = "data" source = "iso/images/fonts.tim"/>
-			</dir>
-			
-			<!-- Stage assets -->
-			<dir name = "hud">
-				<file name = "hud0.tim" type = "data" source = "iso/images/hud0.tim"/>
-				<file name = "hud1.tim" type = "data" source = "iso/images/hud1.tim"/>
-				<file name = "intro.tim" type = "data" source = "iso/images/intro.tim"/>
-			</dir>
-			
-			<!-- Week1 assets -->
+			<!-- Week 1 assets -->
 			<dir name = "week1">
-				<!-- Background art -->
-				<file name = "back.arc" type = "data" source = "iso/images/stages/week1/back.arc"/>
-				
-				<file name = "1.1e.cht" type = "data" source = "iso/data/songs/bopeebo/bopeebo-easy.cht"/>
-				<file name = "1.1n.cht" type = "data" source = "iso/data/songs/bopeebo/bopeebo.cht"/>
-				<file name = "1.1h.cht" type = "data" source = "iso/data/songs/bopeebo/bopeebo-hard.cht"/>
-
-				<file name = "1.2e.cht" type = "data" source = "iso/data/songs/fresh/fresh-easy.cht"/>
-				<file name = "1.2n.cht" type = "data" source = "iso/data/songs/fresh/fresh.cht"/>
-				<file name = "1.2h.cht" type = "data" source = "iso/data/songs/fresh/fresh-hard.cht"/>
-				<file name = "1.2event.cht" type = "data" source = "iso/data/songs/fresh/events.cht"/>
-
-				<file name = "1.3e.cht" type = "data" source = "iso/data/songs/dadbattle/dadbattle-easy.cht"/>
-				<file name = "1.3n.cht" type = "data" source = "iso/data/songs/dadbattle/dadbattle.cht"/>
-				<file name = "1.3h.cht" type = "data" source = "iso/data/songs/dadbattle/dadbattle-hard.cht"/>
-			
-				<file name = "1.4e.cht" type = "data" source = "iso/data/songs/tutorial/tutorial-easy.cht"/>
-				<file name = "1.4n.cht" type = "data" source = "iso/data/songs/tutorial/tutorial.cht"/>
-				<file name = "1.4h.cht" type = "data" source = "iso/data/songs/tutorial/tutorial-hard.cht"/>
-			</dir>
-			<!-- Character assets -->
-			<dir name = "char">
-				<!-- Boyfriend assets -->
-				<file name = "bf.chr" type = "data" source = "iso/data/characters/bf.chr"/>
-				<file name = "bf.arc" type = "data" source = "iso/images/characters/bf/main.arc"/>
-				<file name = "bfdead.tim" type = "data" source = "iso/images/characters/bf/dead.tim"/>
-			
-				<!-- Dad assets -->
-				<file name = "dad.chr" type = "data" source = "iso/data/characters/dad.chr"/>
-				<file name = "dad.arc" type = "data" source = "iso/images/characters/dad/main.arc"/>
-
-				<!-- Girlfriend assets -->
-				<file name = "gf.chr" type = "data" source = "iso/data/characters/gf.chr"/>
-				<file name = "gf.arc" type = "data" source = "iso/images/characters/gf/main.arc"/>
-				<file name = "speaker.tim" type = "data" source = "iso/images/characters/speaker.tim"/>
-			</dir>
-
-			<!-- Sounds effects -->
-			<dir name = "sounds">
-				<!-- Menu Sounds -->
-				<file name = "scroll.vag" type = "data" source = "iso/sounds/scrollMenu.vag"/>
-				<file name = "confirm.vag" type = "data" source = "iso/sounds/confirmMenu.vag"/>
-				<file name = "cancel.vag" type = "data" source = "iso/sounds/cancelMenu.vag"/>
-
-				<!-- Stage Sounds -->
-				<file name = "intro3.vag" type = "data" source = "iso/sounds/intro3.vag"/>
-				<file name = "intro2.vag" type = "data" source = "iso/sounds/intro2.vag"/>
-				<file name = "intro1.vag" type = "data" source = "iso/sounds/intro1.vag"/>
-				<file name = "intro0.vag" type = "data" source = "iso/sounds/introGo.vag"/>
-			</dir>
-
-			<!-- Videos -->
-			<dir name = "str">
-				<!-- Week7 -->
-				<file name = "ugh.str" type = "str" source = "iso/videos/ughCutscene.str"/>
-			</dir>
-
-			<!-- Songs -->
-			<dir name = "songs">
-				<file name = "freaky.mus" type = "xa" source = "iso/songs/freakyMenu/freakyMenu.mus"/>
-				<file name = "gameover.mus" type = "xa" source = "iso/songs/gameover/gameover.mus"/>
-
-				<file name = "week1_1.mus" type = "xa" source = "iso/songs/bopeebo/bopeebo.mus"/>
-				<file name = "week1_2.mus" type = "xa" source = "iso/songs/fresh/fresh.mus"/>
-				<file name = "week1_3.mus" type = "xa" source = "iso/songs/dadbattle/dadbattle.mus"/>
-				<file name = "week1_4.mus" type = "xa" source = "iso/songs/tutorial/tutorial.mus"/>
+				<!-- Overlay -->
+				<file name = "week1.exe" type = "data" source = "iso/week1/week1.exe"/>
+				<file name = "week1_1.mus" type = "data" source = "iso/music/bopeebo/bopeebo.mus"/>
+				<file name = "week1_2.mus" type = "data" source = "iso/music/fresh/fresh.mus"/>
+				<file name = "week1_3.mus" type = "data" source = "iso/music/dadbattle/dadbattle.mus"/>
+				<file name = "week1_4.mus" type = "data" source = "iso/music/tutorial/tutorial.mus"/>
 			</dir>
 			
-			<!-- Dummy sectors -->
-			<dummy sectors="1024"/>
+			<!-- Week 2 assets -->
+			<dir name = "week2">
+				<!-- Overlay -->
+				<file name = "week2.exe" type = "data" source = "iso/week2/week2.exe"/>
+				<file name = "week2_1.mus" type = "data" source = "iso/music/spookeez/spookeez.mus"/>
+				<file name = "week2_2.mus" type = "data" source = "iso/music/south/south.mus"/>
+				<file name = "week2_3.mus" type = "data" source = "iso/music/monster/monster.mus"/>
+			</dir>
+			
+			<!-- Week 3 assets -->
+			<dir name = "week3">
+				<!-- Overlay -->
+				<file name = "week3.exe" type = "data" source = "iso/week3/week3.exe"/>
+				<file name = "week3_1.mus" type = "data" source = "iso/music/pico/pico.mus"/>
+				<file name = "week3_2.mus" type = "data" source = "iso/music/philly/philly.mus"/>
+				<file name = "week3_3.mus" type = "data" source = "iso/music/blammed/blammed.mus"/>
+			</dir>
+			
+			<!-- Week 4 assets -->
+			<dir name = "week4">
+				<!-- Overlay -->
+				<file name = "week4.exe" type = "data" source = "iso/week4/week4.exe"/>
+				<file name = "week4_1.mus" type = "data" source = "iso/music/satin-panties/satin-panties.mus"/>
+				<file name = "week4_2.mus" type = "data" source = "iso/music/high/high.mus"/>
+				<file name = "week4_3.mus" type = "data" source = "iso/music/milf/milf.mus"/>
+			</dir>
+			
+			<!-- Week 6 assets -->
+			<dir name = "week6">
+				<!-- Overlay -->
+				<file name = "week6.exe" type = "data" source = "iso/week6/week6.exe"/>
+				<file name = "week6_1.mus" type = "data" source = "iso/music/senpai/senpai.mus"/>
+				<file name = "week6_2.mus" type = "data" source = "iso/music/roses/roses.mus"/>
+				<file name = "week6_3.mus" type = "data" source = "iso/music/thorns/thorns.mus"/>
+			</dir>
+			<!-- CR7 (SIU) assets -->
+			<dir name = "cr7">
+				<!-- Overlay -->
+				<file name = "cr7.exe" type = "data" source = "iso/cr7/cr7.exe"/>
+				<file name = "cr7_1.mus" type = "data" source = "iso/music/cr7/cr7.mus"/>
+			</dir>
+			
 		</directory_tree>
 	</track>
 </iso_project>
