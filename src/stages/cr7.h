@@ -4,10 +4,9 @@
   file, You can obtain one at http://mozilla.org/MPL/2.0/.
 */
 
-#ifndef PSXF_GUARD_CR7_CR7_H
-#define PSXF_GUARD_CR7_CR7_H
+#pragma once
 
-//CR7 (SIU) functions
-void Cr7_SetPtr(void);
+#include "psx/stage.h"
 
-#endif
+//Stage functions
+StageBack *Back_Cr7_New();

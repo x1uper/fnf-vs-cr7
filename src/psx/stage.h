@@ -44,6 +44,7 @@ typedef enum
 	StageId_Fresh,
 	StageId_DadBattle,
 	StageId_Tutorial,
+	StageId_Cr7, //SIU
 	
 	StageId_Max
 } StageId;

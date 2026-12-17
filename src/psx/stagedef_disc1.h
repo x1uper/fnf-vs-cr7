@@ -58,3 +58,18 @@
 		
 		StageId_Tutorial, 0
 	},
+	{ //StageId_Cr7 (SIU)
+		//Characters
+		{"\\CHAR\\BF.CHR;1",        FIXED_DEC(60,1),  FIXED_DEC(100,1)},
+		{"\\CHAR\\CRISTIANO.CHR;1", FIXED_DEC(-120,1), FIXED_DEC(100,1)},
+		{"\\CHAR\\GF.CHR;1",        FIXED_DEC(0,1),   FIXED_DEC(-10,1)},
+		
+		//Stage background
+		Back_Cr7_New,
+		
+		//Song info
+		1, 5,
+		"\\SONGS\\CR7.MUS;1",
+		
+		StageId_Cr7, 0
+	},

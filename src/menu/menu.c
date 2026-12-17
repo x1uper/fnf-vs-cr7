@@ -6,32 +6,36 @@
 
 #include "menu.h"
 
-#include "boot/mem.h"
-#include "boot/main.h"
-#include "boot/timer.h"
-#include "boot/io.h"
-#include "boot/gfx.h"
-#include "boot/audio.h"
-#include "boot/pad.h"
-#include "boot/archive.h"
-#include "boot/mutil.h"
-#include "boot/network.h"
+#include "configuration.h"
 
-#include "boot/font.h"
-#include "boot/trans.h"
-#include "boot/loadscr.h"
+#include "psx/mem.h"
+#include "psx/main.h"
+#include "psx/timer.h"
+#include "psx/io.h"
+#include "psx/gfx.h"
+#include "psx/audio.h"
+#include "psx/pad.h"
+#include "psx/archive.h"
+#include "psx/mutil.h"
+#include "psx/save.h"
 
-#include "boot/stage.h"
+#include "fonts/font.h"
+#include "psx/trans.h"
+#include "psx/loadscr.h"
 
-//Characters
-//Girlfriend
-#include "character/gf.c"
+//Used in the options
+#define DESCRIPTION_BAR_WIDTH SCREEN_WIDTH
+#define DESCRIPTION_BAR_HEIGHT 32
 
-static fixed_t Char_GF_GetParallax(Char_GF *this)
-{
-	(void)this;
-	return FIXED_UNIT;
-}
+#define DESCRIPTION_POSX 30
+#define DESCRIPTION_POSY SCREEN_HEIGHT - 24
+
+static const char* diffs[] = {
+	"EASY",
+	"NORMAL",
+	"HARD",
+};
+
 
 //Menu messages
 static const char *funny_messages[][2] = {
@@ -46,6 +50,7 @@ static const char *funny_messages[][2] = {
 	{"CUCKYFNF", "SETTING STANDARDS"},
 	{"lool", "inverted colours"},
 	{"NEVER LOOK AT", "THE ISSUE TRACKER"},
+	{"PSXDEV", "HOMEBREW"},
 	{"ZERO POINT ZERO TWO TWO EIGHT", "ONE FIVE NINE ONE ZERO FIVE"},
 	{"DOPE ASS GAME", "PLAYSTATION MAGAZINE"},
 	{"NEWGROUNDS", "FOREVER"},
@@ -70,18 +75,7 @@ static const char *funny_messages[][2] = {
 	{"ITS A PORT", "ITS WORSE"},
 	{"WOW GATO", "WOW GATO"},
 	{"BALLS FISH", "BALLS FISH"},
-	{"TURINGMANIA", "IS BETTER"},
-	{"NUTRIA EN UN", "SUETER DE LANA"},
-	{"CHECK OUT THIS", "COOL ASS HOT DOG"},
 };
-
-#ifdef PSXF_NETWORK
-
-//Menu string type
-#define MENUSTR_CHARS 0x20
-typedef char MenuStr[MENUSTR_CHARS + 1];
-
-#endif
 
 //Menu state
 static struct
@@ -93,6 +87,8 @@ static struct
 	
 	fixed_t scroll;
 	fixed_t trans_time;
+
+	sound_t sounds[10];
 	
 	//Page specific state
 	union
@@ -114,25 +110,6 @@ static struct
 		{
 			fixed_t back_r, back_g, back_b;
 		} freeplay;
-	#ifdef PSXF_NETWORK
-		struct
-		{
-			boolean type;
-			MenuStr port;
-			MenuStr pass;
-		} net_host;
-		struct
-		{
-			boolean type;
-			MenuStr ip;
-			MenuStr port;
-			MenuStr pass;
-		} net_join;
-		struct
-		{
-			boolean swap;
-		} net_op;
-	#endif
 	} page_state;
 	
 	union
@@ -146,42 +123,36 @@ static struct
 	
 	//Menu assets
 	Gfx_Tex tex_back, tex_ng, tex_story, tex_title;
-	FontData font_bold, font_arial;
+	FontData font_bold, font_arial, font_cdr;
 	
 	Character *gf; //Title Girlfriend
 } menu;
 
-#ifdef PSXF_NETWORK
-
-//Menu string functions
-static void MenuStr_Process(MenuStr *this, s32 x, s32 y, const char *fmt, boolean select, boolean type)
+typedef struct
 {
-	//Append typed input
-	if (select && type)
+	enum
 	{
-		if (pad_type[0] != '\0')
-			strncat(*this, pad_type, MENUSTR_CHARS - strlen(*this));
-		if (pad_backspace)
+		OptType_Boolean,
+		OptType_Enum,
+	} type;
+
+	const char *text;
+	const char* description;
+	void *value;
+	union
+	{
+		struct
 		{
-			size_t i = strlen(*this);
-			if (i != 0)
-				(*this)[i - 1] = '\0';
-		}
-	}
+			int a;
+		} spec_boolean;
+		struct
+		{
+			s32 max;
+			const char **strs;
+		} spec_enum;
+	} spec;
 	
-	//Get text to draw
-	char buf[0x100];
-	sprintf(buf, fmt, *this);
-	if (select && type && (animf_count & 2))
-		strcat(buf, "_");
-	
-	//Draw text
-	menu.font_arial.draw_col(&menu.font_arial, buf, x, y, FontAlign_Left, 0x80, 0x80, select ? 0x00 : 0x80);
-	menu.font_arial.draw_col(&menu.font_arial, buf, x+1, y+1, FontAlign_Left, 0x00, 0x00, 0x00);
-}
-
-#endif
-
+} MenuOption;
 
 //Internal menu functions
 char menu_text_buffer[0x100];
@@ -214,6 +185,32 @@ static const char *Menu_LowerIf(const char *text, boolean lower)
 	//Terminate text
 	*dstp++ = '\0';
 	return menu_text_buffer;
+}
+
+//Since the psxfunkin scroll code is basically the same in every mode, i making this be a function
+u8 Menu_Scroll(u8 select, u8 optionsn, sound_t* scroll_sfx)
+{
+	//Change options
+	if (pad_state.press & PAD_UP)
+	{
+		//Play Scroll Sound
+		Audio_PlaySound(*scroll_sfx, 80);
+		if (select > 0)
+				select--;
+		else
+				select = optionsn;
+	}
+
+	if (pad_state.press & PAD_DOWN)
+	{
+		//Play Scroll Sound
+		Audio_PlaySound(*scroll_sfx, 80);
+		if (select < optionsn)
+			select++;
+		else
+			select = 0;
+	}
+	return select;
 }
 
 static void Menu_DrawBack(boolean flash, s32 scroll, u8 r0, u8 g0, u8 b0, u8 r1, u8 g1, u8 b1)
@@ -268,20 +265,39 @@ static void Menu_DifficultySelector(s32 x, s32 y)
 	Gfx_BlitTex(&menu.tex_story, diff_src, x - (diff_src->w >> 1), y - 9 + ((pad_state.press & (PAD_LEFT | PAD_RIGHT)) != 0));
 }
 
-static void Menu_DrawWeek(const char *week, s32 x, s32 y)
+static void Menu_DrawWeek(const char *week, s32 x, s32 y, boolean flash)
 {
+	u8 r, g, b;
+
+	//If flash be true, make the images be cyan
+	if (flash)
+	{
+		r = 45;
+		g = 235;
+		b = 235;
+	}
+	else
+	{
+		r = 128;
+		g = 128;
+		b = 128;
+	}
+
 	//Draw label
 	if (week == NULL)
 	{
 		//Tutorial
 		RECT label_src = {0, 0, 112, 32};
-		Gfx_BlitTex(&menu.tex_story, &label_src, x, y);
+		RECT label_dst = {x, y, 112, 32};
+		Gfx_DrawTexCol(&menu.tex_story, &label_src, &label_dst, r, g, b);
 	}
 	else
 	{
 		//Week
 		RECT label_src = {0, 32, 80, 32};
-		Gfx_BlitTex(&menu.tex_story, &label_src, x, y);
+		RECT label_dst = {x, y,  80, 32};
+
+		Gfx_DrawTexCol(&menu.tex_story, &label_src, &label_dst, r, g, b);
 		
 		//Number
 		x += 80;
@@ -290,29 +306,60 @@ static void Menu_DrawWeek(const char *week, s32 x, s32 y)
 			//Draw number
 			u8 i = *week - '0';
 			
-			RECT num_src = {128 + ((i & 3) << 5), ((i >> 2) << 5), 32, 32};
-			Gfx_BlitTex(&menu.tex_story, &num_src, x, y);
+			RECT num_src = {127 + ((i & 3) * 32), ((i / 4) * 32), 32, 32};
+			RECT num_dst = {x, y, 32, 32};
+
+			Gfx_DrawTexCol(&menu.tex_story, &num_src, &num_dst, r, g, b);
 			x += 32;
 		}
 	}
 }
 
-//Menu functions
-void Menu_Load2(MenuPage page)
+static void Menu_DrawHealth(u8 i, s16 x, s16 y, boolean is_selected)
 {
+	//Icon Size
+	u8 icon_size = 38;
+
+	u8 col = (is_selected) ? 128 : 64;
+
+	//Get src and dst
+	RECT src = {
+		(i % 6) * icon_size,
+		(i / 6) * icon_size,
+		icon_size,
+		icon_size
+	};
+	RECT dst = {
+		x,
+		y,
+		38,
+		38
+	};
+	
+	//Draw health icon
+	Gfx_DrawTexCol(&stage.tex_hud1, &src, &dst, col, col, col);
+}
+
+//Menu functions
+void Menu_Load(MenuPage page)
+{
+	//Initialize with a special stage id for not trigger any stage events (like gf cheer)
+	stage.stage_id = StageId_Max;
+
 	//Load menu assets
-	IO_Data overlay_data;
+	IO_Data menu_arc = IO_Read("\\MENU\\MENU.ARC;1");
+	Gfx_LoadTex(&menu.tex_back,  Archive_Find(menu_arc, "back.tim"),  0);
+	Gfx_LoadTex(&menu.tex_ng,    Archive_Find(menu_arc, "ng.tim"),    0);
+	Gfx_LoadTex(&menu.tex_story, Archive_Find(menu_arc, "story.tim"), 0);
+	Gfx_LoadTex(&menu.tex_title, Archive_Find(menu_arc, "title.tim"), 0);
+	Gfx_LoadTex(&stage.tex_hud1, Archive_Find(menu_arc, "hud1.tim"), 0);
+	Mem_Free(menu_arc);
 	
-	Gfx_LoadTex(&menu.tex_back,  overlay_data = Overlay_DataRead(), 0); Mem_Free(overlay_data); //back.tim
-	Gfx_LoadTex(&menu.tex_ng,    overlay_data = Overlay_DataRead(), 0); Mem_Free(overlay_data); //ng.tim
-	Gfx_LoadTex(&menu.tex_story, overlay_data = Overlay_DataRead(), 0); Mem_Free(overlay_data); //story.tim
-	Gfx_LoadTex(&menu.tex_title, overlay_data = Overlay_DataRead(), 0); Mem_Free(overlay_data); //title.tim
+	FontData_Load(&menu.font_bold, Font_Bold, false);
+	FontData_Load(&menu.font_arial, Font_Arial, false);
+	FontData_Load(&menu.font_cdr, Font_CDR, false);
 	
-	FontData_Bold(&menu.font_bold, overlay_data = Overlay_DataRead()); Mem_Free(overlay_data); //bold.tim
-	FontData_Arial(&menu.font_arial, overlay_data = Overlay_DataRead()); Mem_Free(overlay_data); //arial.tim
-	
-	//Initialize Girlfriend and stage
-	menu.gf = Char_GF_New(FIXED_DEC(62,1), FIXED_DEC(-12,1));
+	menu.gf = CharacterData_New(menu.gf, "\\CHAR\\GF.CHR;1", FIXED_DEC(62,1), FIXED_DEC(-12,1));
 	stage.camera.x = stage.camera.y = FIXED_DEC(0,1);
 	stage.camera.bzoom = FIXED_UNIT;
 	stage.gf_speed = 4;
@@ -324,31 +371,40 @@ void Menu_Load2(MenuPage page)
 	{
 		case MenuPage_Opening:
 			//Get funny message to use
-			//Do this here so timing is less reliant on VSync
-			#ifdef PSXF_PC
-				menu.page_state.opening.funny_message = time(NULL) % COUNT_OF(funny_messages);
-			#else
 				menu.page_state.opening.funny_message = ((*((volatile u32*)0xBF801120)) >> 3) % COUNT_OF(funny_messages); //sysclk seeding
-			#endif
 			break;
 		default:
 			break;
 	}
+	
 	menu.page_swap = true;
 	
 	menu.trans_time = 0;
 	Trans_Clear();
 	
 	stage.song_step = 0;
-	
-	//Set background colour
-	Gfx_SetClear(0, 0, 0);
+
+	//Sound Effects Path
+	const char* sfx_path[] = {
+		"\\SOUNDS\\SCROLL.VAG;1",
+		"\\SOUNDS\\CONFIRM.VAG;1",
+		"\\SOUNDS\\CANCEL.VAG;1"
+	};
+
+	//Load sound effects
+	for (u8 i = 0; i < COUNT_OF(sfx_path); i++)
+	{
+		menu.sounds[i] = Audio_LoadSound(sfx_path[i]);
+	}
 	
 	//Play menu music
-	Audio_LoadMus("\\MENU\\MENU.MUS;1");
+	Audio_LoadMus("\\SONGS\\FREAKY.MUS;1");
 	Audio_PlayMus(true);
 	Audio_SetVolume(0, 0x3FFF, 0x0000);
 	Audio_SetVolume(1, 0x0000, 0x3FFF);
+	
+	//Set background colour
+	Gfx_SetClear(0, 0, 0);
 }
 
 void Menu_Unload(void)
@@ -372,12 +428,16 @@ void Menu_Tick(void)
 	stage.flag &= ~STAGE_FLAG_JUST_STEP;
 	
 	//Get song position
-	u16 next_step = Audio_GetTime() / FIXED_DEC(15, 102);
+	u16 bpm = 102; // Freaky BPM(102)
+
+	u16 next_step = Audio_GetTime() / FIXED_DEC(15, bpm);
+
 	if (next_step != stage.song_step)
 	{
 		if (next_step >= stage.song_step)
 			stage.flag |= STAGE_FLAG_JUST_STEP;
 		stage.song_step = next_step;
+		stage.song_beat = stage.song_step / 4;
 	}
 	
 	//Handle transition out
@@ -394,11 +454,9 @@ void Menu_Tick(void)
 	switch (exec_page = menu.page)
 	{
 		case MenuPage_Opening:
-		{
-			u16 beat = stage.song_step >> 2;
-			
+		{	
 			//Start title screen if opening ended
-			if (beat >= 16)
+			if (stage.song_beat >= 16)
 			{
 				menu.page = menu.next_page = MenuPage_Title;
 				menu.page_swap = true;
@@ -411,10 +469,11 @@ void Menu_Tick(void)
 					menu.page = menu.next_page = MenuPage_Title;
 				
 				//Draw different text depending on beat
-				RECT src_ng = {0, 0, 128, 128};
+				RECT ng_src = {0, 0, 128, 128};
+				RECT ng_dst = {(SCREEN_WIDTH - 128) / 2, SCREEN_HEIGHT2 - 16, 128, 128};
 				const char **funny_message = funny_messages[menu.page_state.opening.funny_message];
 				
-				switch (beat)
+				switch (stage.song_beat)
 				{
 					case 3:
 						menu.font_bold.draw(&menu.font_bold, "PRESENT", SCREEN_WIDTH2, SCREEN_HEIGHT2 + 32, FontAlign_Center);
@@ -429,7 +488,7 @@ void Menu_Tick(void)
 					
 					case 7:
 						menu.font_bold.draw(&menu.font_bold, "NEWGROUNDS",    SCREEN_WIDTH2, SCREEN_HEIGHT2 - 32, FontAlign_Center);
-						Gfx_BlitTex(&menu.tex_ng, &src_ng, (SCREEN_WIDTH - 128) >> 1, SCREEN_HEIGHT2 - 16);
+						Gfx_DrawTex(&menu.tex_ng, &ng_src, &ng_dst);
 				//Fallthrough
 					case 6:
 					case 5:
@@ -473,7 +532,7 @@ void Menu_Tick(void)
 			if (menu.page_state.title.fade > 0)
 			{
 				static const RECT flash = {0, 0, SCREEN_WIDTH, SCREEN_HEIGHT};
-				u8 flash_col = menu.page_state.title.fade >> FIXED_SHIFT;
+				u8 flash_col = menu.page_state.title.fade / FIXED_UNIT;
 				Gfx_BlendRect(&flash, flash_col, flash_col, flash_col, 1);
 				menu.page_state.title.fade -= FIXED_MUL(menu.page_state.title.fadespd, timer_dt);
 			}
@@ -484,6 +543,8 @@ void Menu_Tick(void)
 			
 			if ((pad_state.press & PAD_START) && menu.next_page == menu.page && Trans_Idle())
 			{
+				//Play Confirm Sound
+				Audio_PlaySound(menu.sounds[1], 80);
 				menu.trans_time = FIXED_UNIT;
 				menu.page_state.title.fade = FIXED_DEC(255,1);
 				menu.page_state.title.fadespd = FIXED_DEC(300,1);
@@ -504,16 +565,16 @@ void Menu_Tick(void)
 				FIXED_DEC(110,100),
 				FIXED_DEC(97,100),
 			};
-			fixed_t logo_scale = logo_scales[(menu.page_state.title.logo_bump * 24) >> FIXED_SHIFT];
-			u32 x_rad = (logo_scale * (176 >> 1)) >> FIXED_SHIFT;
-			u32 y_rad = (logo_scale * (112 >> 1)) >> FIXED_SHIFT;
+			fixed_t logo_scale = logo_scales[(menu.page_state.title.logo_bump * 24) / FIXED_UNIT];
+			u32 x_rad = (logo_scale * (176 / 2)) / FIXED_UNIT;
+			u32 y_rad = (logo_scale * (112 / 2)) / FIXED_UNIT;
 			
 			RECT logo_src = {0, 0, 176, 112};
 			RECT logo_dst = {
-				100 - x_rad + (SCREEN_WIDEADD2 >> 1),
+				100 - x_rad + (SCREEN_WIDEADD2 / 2),
 				68 - y_rad,
-				x_rad << 1,
-				y_rad << 1
+				x_rad * 2,
+				y_rad * 2
 			};
 			Gfx_DrawTex(&menu.tex_title, &logo_src, &logo_dst);
 			
@@ -549,28 +610,22 @@ void Menu_Tick(void)
 			static const char *menu_options[] = {
 				"STORY MODE",
 				"FREEPLAY",
-				"MODS",
+				"CREDITS",
 				"OPTIONS",
-				#ifdef PSXF_NETWORK
-					"JOIN SERVER",
-					"HOST SERVER",
-				#endif
 			};
 			
 			//Initialize page
 			if (menu.page_swap)
-				menu.scroll = menu.select *
-				#ifndef PSXF_NETWORK
-					FIXED_DEC(8,1);
-				#else
-					FIXED_DEC(12,1);
-				#endif
+				menu.scroll = menu.select * FIXED_DEC(8,1);
 			
+			char version_identifier[64];
+			sprintf(version_identifier, "Potage Engine - %s", POTAGE_ENGINE_VERSION);
+
 			//Draw version identification
-			menu.font_bold.draw(&menu.font_bold,
-				"PSXFUNKIN BY CUCKYDEV",
-				16,
-				SCREEN_HEIGHT - 32,
+			menu.font_cdr.draw(&menu.font_cdr,
+				version_identifier,
+				8,
+				SCREEN_HEIGHT - 24,
 				FontAlign_Left
 			);
 			
@@ -581,20 +636,7 @@ void Menu_Tick(void)
 			if (menu.next_page == menu.page && Trans_Idle())
 			{
 				//Change option
-				if (pad_state.press & PAD_UP)
-				{
-					if (menu.select > 0)
-						menu.select--;
-					else
-						menu.select = COUNT_OF(menu_options) - 1;
-				}
-				if (pad_state.press & PAD_DOWN)
-				{
-					if (menu.select < COUNT_OF(menu_options) - 1)
-						menu.select++;
-					else
-						menu.select = 0;
-				}
+				menu.select = Menu_Scroll(menu.select, COUNT_OF(menu_options) - 1, &menu.sounds[0]);
 				
 				//Select option if cross is pressed
 				if (pad_state.press & (PAD_START | PAD_CROSS))
@@ -607,21 +649,16 @@ void Menu_Tick(void)
 						case 1: //Freeplay
 							menu.next_page = MenuPage_Freeplay;
 							break;
-						case 2: //Mods
-							menu.next_page = MenuPage_Mods;
+						case 2: //Credits
+							menu.next_page = MenuPage_Credits;
 							break;
 						case 3: //Options
 							menu.next_page = MenuPage_Options;
 							break;
-					#ifdef PSXF_NETWORK
-						case 4: //Join Server
-							menu.next_page = Network_Inited() ? MenuPage_NetJoin : MenuPage_NetInitFail;
-							break;
-						case 5: //Host Server
-							menu.next_page = Network_Inited() ? MenuPage_NetHost : MenuPage_NetInitFail;
-							break;
-					#endif
 					}
+					//Play Confirm Sound
+					Audio_PlaySound(menu.sounds[1], 80);
+
 					menu.next_select = 0;
 					menu.trans_time = FIXED_UNIT;
 				}
@@ -629,19 +666,17 @@ void Menu_Tick(void)
 				//Return to title screen if circle is pressed
 				if (pad_state.press & PAD_CIRCLE)
 				{
+					//Play Cancel Sound
+					Audio_PlaySound(menu.sounds[2], 80);
 					menu.next_page = MenuPage_Title;
 					Trans_Start();
 				}
 			}
 			
 			//Draw options
-			s32 next_scroll = menu.select *
-			#ifndef PSXF_NETWORK
-				FIXED_DEC(8,1);
-			#else
-				FIXED_DEC(12,1);
-			#endif
-			menu.scroll += (next_scroll - menu.scroll) >> 2;
+			s32 next_scroll = menu.select * FIXED_DEC(8,1);
+
+			menu.scroll += Lerp(menu.scroll, next_scroll, FIXED_DEC(1,1) / 4);
 			
 			if (menu.next_page == menu.page || menu.next_page == MenuPage_Title)
 			{
@@ -651,7 +686,7 @@ void Menu_Tick(void)
 					menu.font_bold.draw(&menu.font_bold,
 						Menu_LowerIf(menu_options[i], menu.select != i),
 						SCREEN_WIDTH2,
-						SCREEN_HEIGHT2 + (i << 5) - 48 - (menu.scroll >> FIXED_SHIFT),
+						SCREEN_HEIGHT2 + (i * 32) - 48 - (menu.scroll >> FIXED_SHIFT),
 						FontAlign_Center
 					);
 				}
@@ -662,21 +697,17 @@ void Menu_Tick(void)
 				menu.font_bold.draw(&menu.font_bold,
 					menu_options[menu.select],
 					SCREEN_WIDTH2,
-					SCREEN_HEIGHT2 + (menu.select << 5) - 48 - (menu.scroll >> FIXED_SHIFT),
+					SCREEN_HEIGHT2 + (menu.select * 32) - 48 - (menu.scroll >> FIXED_SHIFT),
 					FontAlign_Center
 				);
 			}
 			
 			//Draw background
 			Menu_DrawBack(
-				menu.next_page == menu.page || menu.next_page == MenuPage_Title,
-			#ifndef PSXF_NETWORK
-				menu.scroll >> (FIXED_SHIFT + 1),
-			#else
-				menu.scroll >> (FIXED_SHIFT + 3),
-			#endif
-				253 >> 1, 231 >> 1, 113 >> 1,
-				253 >> 1, 113 >> 1, 155 >> 1
+				menu.next_page == menu.page || menu.next_page == MenuPage_Title, 
+				menu.scroll / (FIXED_UNIT * 4),
+				253 / 2, 231 / 2, 113 / 2,
+				253 / 2, 113 / 2, 155 / 2
 			);
 			break;
 		}
@@ -689,14 +720,8 @@ void Menu_Tick(void)
 				const char *name;
 				const char *tracks[3];
 			} menu_options[] = {
-				{NULL, StageId_1_4, "TUTORIAL", {"TUTORIAL", NULL, NULL}},
-				{"1", StageId_1_1, "DADDY DEAREST", {"BOPEEBO", "FRESH", "DADBATTLE"}},
-				{"2", StageId_2_1, "SPOOKY MONTH", {"SPOOKEEZ", "SOUTH", "MONSTER"}},
-				{"3", StageId_3_1, "PICO", {"PICO", "PHILLY NICE", "BLAMMED"}},
-				{"4", StageId_4_1, "MOMMY MUST MURDER", {"SATIN PANTIES", "HIGH", "MILF"}},
-				{"5", StageId_5_1, "RED SNOW", {"COCOA", "EGGNOG", "WINTER HORRORLAND"}},
-				{"6", StageId_6_1, "HATING SIMULATOR", {"SENPAI", "ROSES", "THORNS"}},
-				{"7", StageId_7_1, "TANKMAN", {"UGH", "GUNS", "STRESS"}},
+				{NULL, StageId_Tutorial, "TUTORIAL", {"TUTORIAL", NULL, NULL}},
+				{"1", StageId_Bopeebo, "DADDY DEAREST", {"BOPEEBO", "FRESH", "DADBATTLE"}},
 			};
 			
 			//Initialize page
@@ -712,13 +737,13 @@ void Menu_Tick(void)
 			if (menu.page_state.title.fade > 0)
 			{
 				static const RECT flash = {0, 0, SCREEN_WIDTH, SCREEN_HEIGHT};
-				u8 flash_col = menu.page_state.title.fade >> FIXED_SHIFT;
+				u8 flash_col = menu.page_state.title.fade / FIXED_UNIT;
 				Gfx_BlendRect(&flash, flash_col, flash_col, flash_col, 1);
 				menu.page_state.title.fade -= FIXED_MUL(menu.page_state.title.fadespd, timer_dt);
 			}
 			
 			//Draw difficulty selector
-			Menu_DifficultySelector(SCREEN_WIDTH - 75, 80);
+			Menu_DifficultySelector(SCREEN_WIDTH - 52, SCREEN_HEIGHT2 + 19);
 			
 			//Handle option and selection
 			if (menu.trans_time > 0 && (menu.trans_time -= timer_dt) <= 0)
@@ -727,35 +752,26 @@ void Menu_Tick(void)
 			if (menu.next_page == menu.page && Trans_Idle())
 			{
 				//Change option
-				if (pad_state.press & PAD_UP)
-				{
-					if (menu.select > 0)
-						menu.select--;
-					else
-						menu.select = COUNT_OF(menu_options) - 1;
-				}
-				if (pad_state.press & PAD_DOWN)
-				{
-					if (menu.select < COUNT_OF(menu_options) - 1)
-						menu.select++;
-					else
-						menu.select = 0;
-				}
+				menu.select = Menu_Scroll(menu.select, COUNT_OF(menu_options) - 1, &menu.sounds[0]);
 				
 				//Select option if cross is pressed
 				if (pad_state.press & (PAD_START | PAD_CROSS))
 				{
+					//Play Confirm Sound
+					Audio_PlaySound(menu.sounds[1], 80);
+
 					menu.next_page = MenuPage_Stage;
 					menu.page_param.stage.id = menu_options[menu.select].stage;
 					menu.page_param.stage.story = true;
 					menu.trans_time = FIXED_UNIT;
-					menu.page_state.title.fade = FIXED_DEC(255,1);
-					menu.page_state.title.fadespd = FIXED_DEC(510,1);
 				}
 				
 				//Return to main menu if circle is pressed
 				if (pad_state.press & PAD_CIRCLE)
 				{
+					//Play Cancel Sound
+					Audio_PlaySound(menu.sounds[2], 80);
+
 					menu.next_page = MenuPage_Main;
 					menu.next_select = 0; //Story Mode
 					Trans_Start();
@@ -763,126 +779,101 @@ void Menu_Tick(void)
 			}
 			
 			//Draw week name and tracks
-			menu.font_bold.draw(&menu.font_bold,
+			menu.font_arial.draw_col(&menu.font_arial,
 				menu_options[menu.select].name,
-				SCREEN_WIDTH - 16,
-				24,
-				FontAlign_Right
+				SCREEN_WIDTH - 12,
+				10,
+				FontAlign_Right,
+				64,
+				64,
+				64
 			);
 			
 			const char * const *trackp = menu_options[menu.select].tracks;
 			for (size_t i = 0; i < COUNT_OF(menu_options[menu.select].tracks); i++, trackp++)
 			{
 				if (*trackp != NULL)
-					menu.font_bold.draw(&menu.font_bold,
+					menu.font_arial.draw_col(&menu.font_arial,
 						*trackp,
-						SCREEN_WIDTH - 16,
-						SCREEN_HEIGHT - (4 * 24) + (i * 24),
-						FontAlign_Right
+						40,
+						SCREEN_WIDTH2 + (i * 12),
+						FontAlign_Center,
+						229 >> 1,
+						87 >> 1,
+						119 >> 1
 					);
 			}
 			
 			//Draw upper strip
-			RECT name_bar = {0, 16, SCREEN_WIDTH, 32};
+			RECT name_bar = {0, 22, SCREEN_WIDTH, 97};
 			Gfx_DrawRect(&name_bar, 249, 207, 81);
+
+			//Draw "tracks"
+			RECT track_src = {74, 70, 58, 10};
+			RECT track_dst = {
+				15,
+				SCREEN_WIDTH2 - 15,
+				58,
+				10
+			};
+			Gfx_DrawTex(&menu.tex_story, &track_src, &track_dst);
 			
 			//Draw options
 			s32 next_scroll = menu.select * FIXED_DEC(48,1);
-			menu.scroll += (next_scroll - menu.scroll) >> 3;
+			menu.scroll += Lerp(menu.scroll,next_scroll, FIXED_DEC(1,1) >> 3);
 			
-			if (menu.next_page == menu.page || menu.next_page == MenuPage_Main)
+			//Draw all options
+			for (u8 i = 0; i < COUNT_OF(menu_options); i++)
 			{
+				s32 y = 132 + (i * 48) - (menu.scroll >> FIXED_SHIFT);
+				if (y <= 16)
+					continue;
+				if (y >= SCREEN_HEIGHT)
+					break;
+
+				//Draw the selected option with a cool effect
+				if (menu.next_page == MenuPage_Stage && animf_count & 2)
+					Menu_DrawWeek(menu_options[menu.select].week, SCREEN_WIDTH2 - 64, 132 + (menu.select * 48) - (menu.scroll >> FIXED_SHIFT), true);
+
 				//Draw all options
-				for (u8 i = 0; i < COUNT_OF(menu_options); i++)
-				{
-					s32 y = 64 + (i * 48) - (menu.scroll >> FIXED_SHIFT);
-					if (y <= 16)
-						continue;
-					if (y >= SCREEN_HEIGHT)
-						break;
-					Menu_DrawWeek(menu_options[i].week, 48, y);
-				}
-			}
-			else if (animf_count & 2)
-			{
-				//Draw selected option
-				Menu_DrawWeek(menu_options[menu.select].week, 48, 64 + (menu.select * 48) - (menu.scroll >> FIXED_SHIFT));
-			}
-			
-			break;
+				Menu_DrawWeek(menu_options[i].week, SCREEN_WIDTH2 - 64, y, false);
 		}
+			break;
+	}
 		case MenuPage_Freeplay:
 		{
 			static const struct
 			{
-				StageId stage;
-				u32 col;
-				const char *text;
+				StageId stage; //The stage
+				u32 col; //Background color (use hex)
+				const char *text; //The text of the song
+				u8 icon; //The character icon
 			} menu_options[] = {
-				//{StageId_4_4, 0xFFFC96D7, "TEST"},
-				{StageId_1_4, 0xFF9271FD, "TUTORIAL"},
-				{StageId_1_1, 0xFF9271FD, "BOPEEBO"},
-				{StageId_1_2, 0xFF9271FD, "FRESH"},
-				{StageId_1_3, 0xFF9271FD, "DADBATTLE"},
-				{StageId_2_1, 0xFF223344, "SPOOKEEZ"},
-				{StageId_2_2, 0xFF223344, "SOUTH"},
-				{StageId_2_3, 0xFF223344, "MONSTER"},
-				{StageId_3_1, 0xFF941653, "PICO"},
-				{StageId_3_2, 0xFF941653, "PHILLY NICE"},
-				{StageId_3_3, 0xFF941653, "BLAMMED"},
-				{StageId_4_1, 0xFFFC96D7, "SATIN PANTIES"},
-				{StageId_4_2, 0xFFFC96D7, "HIGH"},
-				{StageId_4_3, 0xFFFC96D7, "MILF"},
-				{StageId_5_1, 0xFFA0D1FF, "COCOA"},
-				{StageId_5_2, 0xFFA0D1FF, "EGGNOG"},
-				{StageId_5_3, 0xFFA0D1FF, "WINTER HORRORLAND"},
-				{StageId_6_1, 0xFFFF78BF, "SENPAI"},
-				{StageId_6_2, 0xFFFF78BF, "ROSES"},
-				{StageId_6_3, 0xFFFF78BF, "THORNS"},
-				{StageId_7_1, 0xFFF6B604, "UGH"},
-				{StageId_7_2, 0xFFF6B604, "GUNS"},
-				{StageId_7_3, 0xFFF6B604, "STRESS"},
+				{StageId_Tutorial, 0xFF9271FD, "TUTORIAL", 2},
+				{StageId_Bopeebo, 0xFF9271FD, "BOPEEBO", 1},
+				{StageId_Fresh, 0xFF9271FD, "FRESH", 1},
+				{StageId_DadBattle, 0xFF9271FD, "DADBATTLE", 1},
+				{StageId_Cr7, 0xFF0B6B3A, "CR7 SIU", 1},
 			};
 			
 			//Initialize page
 			if (menu.page_swap)
 			{
-				menu.scroll = COUNT_OF(menu_options) * FIXED_DEC(24 + SCREEN_HEIGHT2,1);
+				menu.scroll = COUNT_OF(menu_options) * FIXED_DEC(30 + SCREEN_HEIGHT2,1);
 				menu.page_param.stage.diff = StageDiff_Normal;
 				menu.page_state.freeplay.back_r = FIXED_DEC(255,1);
 				menu.page_state.freeplay.back_g = FIXED_DEC(255,1);
 				menu.page_state.freeplay.back_b = FIXED_DEC(255,1);
 			}
 			
-			//Draw page label
-			menu.font_bold.draw(&menu.font_bold,
-				"FREEPLAY",
-				16,
-				SCREEN_HEIGHT - 32,
-				FontAlign_Left
-			);
-			
 			//Draw difficulty selector
-			Menu_DifficultySelector(SCREEN_WIDTH - 100, SCREEN_HEIGHT2 - 48);
+			Menu_DifficultySelector(SCREEN_WIDTH + 100, SCREEN_HEIGHT2 - 48);
 			
 			//Handle option and selection
 			if (menu.next_page == menu.page && Trans_Idle())
 			{
 				//Change option
-				if (pad_state.press & PAD_UP)
-				{
-					if (menu.select > 0)
-						menu.select--;
-					else
-						menu.select = COUNT_OF(menu_options) - 1;
-				}
-				if (pad_state.press & PAD_DOWN)
-				{
-					if (menu.select < COUNT_OF(menu_options) - 1)
-						menu.select++;
-					else
-						menu.select = 0;
-				}
+				menu.select = Menu_Scroll(menu.select, COUNT_OF(menu_options) - 1, &menu.sounds[0]);
 				
 				//Select option if cross is pressed
 				if (pad_state.press & (PAD_START | PAD_CROSS))
@@ -896,42 +887,83 @@ void Menu_Tick(void)
 				//Return to main menu if circle is pressed
 				if (pad_state.press & PAD_CIRCLE)
 				{
+					//Play Cancel Sound
+					Audio_PlaySound(menu.sounds[2], 80);
+
 					menu.next_page = MenuPage_Main;
 					menu.next_select = 1; //Freeplay
 					Trans_Start();
 				}
 			}
+
+			//Draw Score
+			char scoredisp[0x100];
+			sprintf(scoredisp, "PERSONAL BEST: %d", stage.save.savescore[menu_options[menu.select].stage][menu.page_param.stage.diff] * 10);
+
+			//Draw "PERSONAL BEST"
+			menu.font_arial.draw(&menu.font_arial,
+				scoredisp,
+				SCREEN_WIDTH - 12,
+				10,
+				FontAlign_Right
+			);
+
+			//Draw difficulty
+			char diff_text[32];
+
+			sprintf(diff_text, "< %s >", diffs[menu.page_param.stage.diff]);
+			menu.font_arial.draw(&menu.font_arial,
+				diff_text,
+				SCREEN_WIDTH + 45 - (strlen(scoredisp) * 7),
+				20,
+				FontAlign_Center
+			);
+
+			RECT screen_src = {
+				SCREEN_WIDTH - strlen(scoredisp) * 8, 
+				0, 
+				strlen(scoredisp) * 8, 
+				30
+			};
+
+			Gfx_BlendRect(&screen_src, 0, 0, 0, 0);
 			
 			//Draw options
-			s32 next_scroll = menu.select * FIXED_DEC(24,1);
-			menu.scroll += (next_scroll - menu.scroll) >> 4;
+			s32 next_scroll = menu.select * FIXED_DEC(30,1);
+			menu.scroll += Lerp(menu.scroll, next_scroll, FIXED_DEC(1,1) >> 4);
 			
 			for (u8 i = 0; i < COUNT_OF(menu_options); i++)
 			{
 				//Get position on screen
-				s32 y = (i * 24) - 8 - (menu.scroll >> FIXED_SHIFT);
+				s32 y = (i * 30) - (menu.scroll >> FIXED_SHIFT);
 				if (y <= -SCREEN_HEIGHT2 - 8)
 					continue;
 				if (y >= SCREEN_HEIGHT2 + 8)
 					break;
+
+				//Draw Icon
+				Menu_DrawHealth(menu_options[i].icon, strlen(menu_options[i].text) * 13 + 38 + 4 + (y / 6), SCREEN_HEIGHT2 + y - 38, menu.select == i);
 				
 				//Draw text
-				menu.font_bold.draw(&menu.font_bold,
-					Menu_LowerIf(menu_options[i].text, menu.select != i),
-					48 + (y >> 2),
-					SCREEN_HEIGHT2 + y - 8,
-					FontAlign_Left
+				menu.font_bold.draw_col(&menu.font_bold,
+					menu_options[i].text,
+					48 + (y / 6),
+					SCREEN_HEIGHT2 - 16 + y - 8,
+					FontAlign_Left,
+					(menu.select == i) ? 128 : 64,
+					(menu.select == i) ? 128 : 64,
+					(menu.select == i) ? 128 : 64
 				);
 			}
 			
 			//Draw background
-			fixed_t tgt_r = (fixed_t)((menu_options[menu.select].col >> 16) & 0xFF) << FIXED_SHIFT;
-			fixed_t tgt_g = (fixed_t)((menu_options[menu.select].col >>  8) & 0xFF) << FIXED_SHIFT;
-			fixed_t tgt_b = (fixed_t)((menu_options[menu.select].col >>  0) & 0xFF) << FIXED_SHIFT;
+			fixed_t tgt_r = (fixed_t)((menu_options[menu.select].col >> 16) & 0xFF) * FIXED_UNIT;
+			fixed_t tgt_g = (fixed_t)((menu_options[menu.select].col >>  8) & 0xFF) * FIXED_UNIT;
+			fixed_t tgt_b = (fixed_t)((menu_options[menu.select].col >>  0) & 0xFF) * FIXED_UNIT;
 			
-			menu.page_state.freeplay.back_r += (tgt_r - menu.page_state.freeplay.back_r) >> 4;
-			menu.page_state.freeplay.back_g += (tgt_g - menu.page_state.freeplay.back_g) >> 4;
-			menu.page_state.freeplay.back_b += (tgt_b - menu.page_state.freeplay.back_b) >> 4;
+			menu.page_state.freeplay.back_r += Lerp(menu.page_state.freeplay.back_r, tgt_r, FIXED_DEC(1,1) >> 4);
+			menu.page_state.freeplay.back_g += Lerp(menu.page_state.freeplay.back_g, tgt_g, FIXED_DEC(1,1) >> 4);
+			menu.page_state.freeplay.back_b += Lerp(menu.page_state.freeplay.back_b, tgt_b, FIXED_DEC(1,1) >> 4);
 			
 			Menu_DrawBack(
 				true,
@@ -943,75 +975,57 @@ void Menu_Tick(void)
 			);
 			break;
 		}
-		case MenuPage_Mods:
+		case MenuPage_Credits:
 		{
 			static const struct
 			{
-				StageId stage;
-				const char *text;
-				boolean difficulty;
+				const char *text; //The text (NULL skip that text)
 			} menu_options[] = {
-				{StageId_Kapi_1, "VS KAPI", false},
-				{StageId_Clwn_1, "VS TRICKY", true},
-				{StageId_Clwn_4, "   EXPURGATION", false},
-				{StageId_2_4,    "CLUCKED", false},
-				{StageId_Cr7_1,  "CR7 SIU", true},
+				{"potage engine by"},
+				{NULL},
+				{"IGORSOU"},
+				{"LUCKY"},
+				{"UNSTOPABLE"},
+				{"SPICYJPEG"},
+				{"SPARK"},
+				{NULL},
+				{"og creator of psxfunkin"},
+				{"CUCKYDEV"},
+				{NULL},
+				{"special thanks"},
+				{"SPARK"},
 			};
 			
 			//Initialize page
 			if (menu.page_swap)
-			{
 				menu.scroll = COUNT_OF(menu_options) * FIXED_DEC(24 + SCREEN_HEIGHT2,1);
-				menu.page_param.stage.diff = StageDiff_Normal;
-			}
-			
-			//Draw page label
-			menu.font_bold.draw(&menu.font_bold,
-				"MODS",
-				16,
-				SCREEN_HEIGHT - 32,
-				FontAlign_Left
-			);
-			
-			//Draw difficulty selector
-			if (menu_options[menu.select].difficulty)
-				Menu_DifficultySelector(SCREEN_WIDTH - 100, SCREEN_HEIGHT2 - 48);
 			
 			//Handle option and selection
 			if (menu.next_page == menu.page && Trans_Idle())
 			{
-				//Change option
-				if (pad_state.press & PAD_UP)
-				{
-					if (menu.select > 0)
-						menu.select--;
-					else
-						menu.select = COUNT_OF(menu_options) - 1;
-				}
-				if (pad_state.press & PAD_DOWN)
-				{
-					if (menu.select < COUNT_OF(menu_options) - 1)
-						menu.select++;
-					else
-						menu.select = 0;
-				}
-				
-				//Select option if cross is pressed
-				if (pad_state.press & (PAD_START | PAD_CROSS))
-				{
-					menu.next_page = MenuPage_Stage;
-					menu.page_param.stage.id = menu_options[menu.select].stage;
-					menu.page_param.stage.story = true;
-					if (!menu_options[menu.select].difficulty)
-						menu.page_param.stage.diff = StageDiff_Hard;
-					Trans_Start();
-				}
+				//skip by 1 if next or previous text be NULL
+				s8 skip;
+
+				if (menu_options[menu.select - 1].text == NULL && pad_state.press & (PAD_UP))
+					skip = -1;
+
+				else if (menu_options[menu.select + 1].text == NULL && pad_state.press & (PAD_DOWN))
+					skip = 1;
+
+				else
+					skip = 0;
+
+				//Change options
+				menu.select = Menu_Scroll(menu.select, COUNT_OF(menu_options) - 1, &menu.sounds[0]) + skip;
 				
 				//Return to main menu if circle is pressed
 				if (pad_state.press & PAD_CIRCLE)
 				{
+					//Play Cancel Sound
+					Audio_PlaySound(menu.sounds[2], 80);
+
 					menu.next_page = MenuPage_Main;
-					menu.next_select = 2; //Mods
+					menu.next_select = 2; //Credits
 					Trans_Start();
 				}
 			}
@@ -1030,11 +1044,14 @@ void Menu_Tick(void)
 					break;
 				
 				//Draw text
-				menu.font_bold.draw(&menu.font_bold,
-					Menu_LowerIf(menu_options[i].text, menu.select != i),
-					48 + (y >> 2),
+				menu.font_bold.draw_col(&menu.font_bold,
+					menu_options[i].text,
+					SCREEN_WIDTH2,
 					SCREEN_HEIGHT2 + y - 8,
-					FontAlign_Left
+					FontAlign_Center,
+					(menu.select == i) ? 128 : 64,
+					(menu.select == i) ? 128 : 64,
+					(menu.select == i) ? 128 : 64
 				);
 			}
 			
@@ -1042,72 +1059,200 @@ void Menu_Tick(void)
 			Menu_DrawBack(
 				true,
 				8,
-				197 >> 1, 240 >> 1, 95 >> 1,
+				255 / 2, 165 / 2, 0 / 2,
 				0, 0, 0
 			);
 			break;
 		}
 		case MenuPage_Options:
 		{
-			static const char *gamemode_strs[] = {"NORMAL", "SWAP", "TWO PLAYER"};
 			static const struct
 			{
-				enum
-				{
-					OptType_Boolean,
-					OptType_Enum,
-				} type;
 				const char *text;
-				void *value;
-				union
-				{
-					struct
-					{
-						int a;
-					} spec_boolean;
-					struct
-					{
-						s32 max;
-						const char **strs;
-					} spec_enum;
-				} spec;
+				u8 page;
 			} menu_options[] = {
-				{OptType_Enum,    "GAMEMODE", &stage.mode, {.spec_enum = {COUNT_OF(gamemode_strs), gamemode_strs}}},
-				//{OptType_Boolean, "INTERPOLATION", &stage.expsync},
-				{OptType_Boolean, "GHOST TAP ", &stage.ghost, {.spec_boolean = {0}}},
-				{OptType_Boolean, "DOWNSCROLL", &stage.downscroll, {.spec_boolean = {0}}},
+				{"VISUAL", MenuSubPage_Visual},
+				{"GAMEPLAY", MenuSubPage_Gameplay},
+				#ifdef SAVE
+				{"SAVE", MenuSubPage_Save},
+				#endif
 			};
-			
+
 			//Initialize page
 			if (menu.page_swap)
+			{
+				menu.select = 0;
 				menu.scroll = COUNT_OF(menu_options) * FIXED_DEC(24 + SCREEN_HEIGHT2,1);
-			
-			//Draw page label
-			menu.font_bold.draw(&menu.font_bold,
-				"OPTIONS",
-				16,
-				SCREEN_HEIGHT - 32,
-				FontAlign_Left
-			);
+			}
 			
 			//Handle option and selection
 			if (menu.next_page == menu.page && Trans_Idle())
 			{
-				//Change option
-				if (pad_state.press & PAD_UP)
+				menu.select = Menu_Scroll(menu.select, COUNT_OF(menu_options) - 1, &menu.sounds[0]);
+				
+				//Go to option when cross is pressed
+				if (pad_state.press & (PAD_CROSS | PAD_START))
 				{
-					if (menu.select > 0)
-						menu.select--;
-					else
-						menu.select = COUNT_OF(menu_options) - 1;
+					menu.page = menu.next_page = menu_options[menu.select].page;
 				}
-				if (pad_state.press & PAD_DOWN)
+
+				//Return to main menu if circle is pressed
+				if (pad_state.press & PAD_CIRCLE)
 				{
-					if (menu.select < COUNT_OF(menu_options) - 1)
-						menu.select++;
-					else
-						menu.select = 0;
+					//Play Cancel Sound
+					Audio_PlaySound(menu.sounds[2], 80);
+
+					menu.next_page = MenuPage_Main;
+					menu.next_select = 3; //Options
+					Trans_Start();
 				}
+			}
+			
+			//Draw options
+			s32 next_scroll = 0;
+			menu.scroll += (next_scroll - menu.scroll) >> 4;
+			for (u8 i = 0; i < COUNT_OF(menu_options); i++)
+			{
+				//Get position on screen
+				s32 y = (i * 24) - 8 - (menu.scroll >> FIXED_SHIFT);
+				if (y <= -SCREEN_HEIGHT2 - 8)
+					continue;
+				if (y >= SCREEN_HEIGHT2 + 8)
+					break;
+				
+				//Draw text
+				menu.font_bold.draw_col(&menu.font_bold,
+					menu_options[i].text,
+					SCREEN_WIDTH2,
+					SCREEN_HEIGHT2 + y - 8,
+					FontAlign_Center,
+					(menu.select == i) ? 128 : 64,
+					(menu.select == i) ? 128 : 64,
+					(menu.select == i) ? 128 : 64
+				);
+			}
+			
+			//Draw background
+			Menu_DrawBack(
+				true,
+				8,
+				253 / 2, 113 / 2, 155 / 2,
+				0, 0, 0
+			);
+			break;
+		}
+		case MenuSubPage_Visual:
+		{
+			static const MenuOption menu_options[] = {
+				{OptType_Boolean, "CAMERA ZOOM", "If unchecked, the camera won't zoom in on a beat hit.", &stage.save.canbump, {.spec_boolean = {0}}},
+				{OptType_Boolean, "SPLASH", "If unchecked, hitting \"Sick!\" notes won't show particles.", &stage.save.splash, {.spec_boolean = {0}}},
+			};
+			
+			//Initialize page
+			if (menu.page_swap)
+			{
+				menu.select = 0;
+				menu.scroll = 0;
+			}
+			
+			//Handle option and selection
+			if (menu.next_page == menu.page && Trans_Idle())
+			{
+				menu.select = Menu_Scroll(menu.select, COUNT_OF(menu_options) - 1, &menu.sounds[0]);
+				
+				//Handle option changing
+				if (pad_state.press & (PAD_CROSS | PAD_LEFT | PAD_RIGHT))
+					*((boolean*)menu_options[menu.select].value) ^= 1;
+				
+				//Return to main menu if circle is pressed
+				if (pad_state.press & PAD_CIRCLE)
+				{
+					//Play Cancel Sound
+					Audio_PlaySound(menu.sounds[2], 80);
+
+					menu.page = menu.next_page = MenuPage_Options;
+				}
+			}
+
+			//Draw options
+			s32 next_scroll = menu.select * FIXED_DEC(24,1);
+			menu.scroll += (next_scroll - menu.scroll) >> 4;
+
+			//Draw description
+			if (menu_options[menu.select].description != NULL)
+			{
+				menu.font_cdr.draw(&menu.font_cdr,
+					menu_options[menu.select].description,
+					DESCRIPTION_POSX,
+					DESCRIPTION_POSY,
+					FontAlign_Left
+				);
+			}
+			
+			for (u8 i = 0; i < COUNT_OF(menu_options); i++)
+			{
+				//Get position on screen
+				s32 y = (i * 24) - 8 - (menu.scroll >> FIXED_SHIFT);
+				if (y <= -SCREEN_HEIGHT2 - 8)
+					continue;
+				if (y >= SCREEN_HEIGHT2 + 8)
+					break;
+				
+				//Draw text
+				char text[0x80];
+				sprintf(text, "%s %s", menu_options[i].text, *((boolean*)menu_options[i].value) ? "ON" : "OFF");
+
+				//Draw text
+				menu.font_bold.draw_col(&menu.font_bold,
+					text,
+					48 + (y / 4),
+					SCREEN_HEIGHT2 - 16 + y - 8,
+					FontAlign_Left,
+					(menu.select == i) ? 128 : 64,
+					(menu.select == i) ? 128 : 64,
+					(menu.select == i) ? 128 : 64
+				);
+			}
+
+			//Draw description rectangle
+			const RECT description_rect_src = {0, SCREEN_HEIGHT - DESCRIPTION_BAR_HEIGHT, DESCRIPTION_BAR_WIDTH, DESCRIPTION_BAR_HEIGHT};
+			Gfx_BlendRect(&description_rect_src, 0, 0, 0, 0);
+			
+			//Draw background
+			Menu_DrawBack(
+				true,
+				8,
+				253 / 2, 113 / 2, 155 / 2,
+				0, 0, 0
+			);
+			break;
+		}
+		case MenuSubPage_Gameplay:
+		{
+			static const char *gamemode_strs[] = {"NORMAL", "SWAP", "TWO PLAYER"};
+			static const MenuOption menu_options[] = {
+				{OptType_Enum,    "GAMEMODE", NULL, &stage.mode, {.spec_enum = {COUNT_OF(gamemode_strs), gamemode_strs}}},
+				{OptType_Boolean, "GHOST TAP ", "If checked, you won't get misses from pressing keys\nwhile there are no notes able to be hit.", &stage.save.ghost, {.spec_boolean = {0}}},
+				{OptType_Boolean, "DOWNSCROLL", "If checked, notes go down instead of up.", &stage.save.downscroll, {.spec_boolean = {0}}},
+				{OptType_Boolean, "MIDDLESCROLL", "If checked, your notes get centered.", &stage.save.middlescroll, {.spec_boolean = {0}}},
+				{OptType_Boolean, "BOTPLAY", "Pussy mode", &stage.save.botplay, {.spec_boolean = {0}}},
+				{OptType_Boolean, "SHOW TIMER", "What should the Time Bar display?", &stage.save.showtimer, {.spec_boolean = {0}}},
+				#ifndef RELEASE_MODE
+				{OptType_Boolean, "DEBUG MODE", "If checked, the game will display debug info in the song", &stage.save.debug_mode, {.spec_boolean = {0}}},
+				#endif
+			};
+			
+			//Initialize page
+			if (menu.page_swap)
+			{
+				menu.select = 0;
+				menu.scroll = 0;
+			}
+
+			//Handle option and selection
+			if (menu.next_page == menu.page && Trans_Idle())
+			{
+				menu.select = Menu_Scroll(menu.select, COUNT_OF(menu_options) - 1, &menu.sounds[0]);
 				
 				//Handle option changing
 				switch (menu_options[menu.select].type)
@@ -1129,15 +1274,27 @@ void Menu_Tick(void)
 				//Return to main menu if circle is pressed
 				if (pad_state.press & PAD_CIRCLE)
 				{
-					menu.next_page = MenuPage_Main;
-					menu.next_select = 3; //Options
-					Trans_Start();
+					//Play Cancel Sound
+					Audio_PlaySound(menu.sounds[2], 80);
+
+					menu.page = menu.next_page = MenuPage_Options;
 				}
 			}
 			
 			//Draw options
 			s32 next_scroll = menu.select * FIXED_DEC(24,1);
 			menu.scroll += (next_scroll - menu.scroll) >> 4;
+
+			//Draw description
+			if (menu_options[menu.select].description != NULL)
+			{
+				menu.font_cdr.draw(&menu.font_cdr,
+					menu_options[menu.select].description,
+					DESCRIPTION_POSX,
+					DESCRIPTION_POSY,
+					FontAlign_Left
+				);
+			}
 			
 			for (u8 i = 0; i < COUNT_OF(menu_options); i++)
 			{
@@ -1159,436 +1316,117 @@ void Menu_Tick(void)
 						sprintf(text, "%s %s", menu_options[i].text, menu_options[i].spec.spec_enum.strs[*((s32*)menu_options[i].value)]);
 						break;
 				}
-				menu.font_bold.draw(&menu.font_bold,
-					Menu_LowerIf(text, menu.select != i),
-					48 + (y >> 2),
-					SCREEN_HEIGHT2 + y - 8,
-					FontAlign_Left
+				menu.font_bold.draw_col(&menu.font_bold,
+					text,
+					48 + (y / 4),
+					SCREEN_HEIGHT2 - 16 + y - 8,
+					FontAlign_Left,
+					(menu.select == i) ? 128 : 64,
+					(menu.select == i) ? 128 : 64,
+					(menu.select == i) ? 128 : 64
 				);
 			}
+
+			//Draw description rectangle
+			const RECT description_rect_src = {0, SCREEN_HEIGHT - DESCRIPTION_BAR_HEIGHT, DESCRIPTION_BAR_WIDTH, DESCRIPTION_BAR_HEIGHT};
+			Gfx_BlendRect(&description_rect_src, 0, 0, 0, 0);
 			
 			//Draw background
 			Menu_DrawBack(
 				true,
 				8,
-				253 >> 1, 113 >> 1, 155 >> 1,
+				253 / 2, 113 / 2, 155 / 2,
 				0, 0, 0
 			);
 			break;
 		}
-	#ifdef PSXF_NETWORK
-		case MenuPage_NetHost:
+
+		case MenuSubPage_Save:
 		{
-			const size_t menu_options = 3;
-			
-			//Initialize page
-			if (menu.page_swap)
+			if (menu.trans_time > 0)
+				menu.trans_time -= timer_dt;
+
+			if (menu.trans_time < 0)
 			{
-				menu.page_state.net_host.type = false;
-				menu.page_state.net_host.port[0] = '\0';
-				menu.page_state.net_host.pass[0] = '\0';
+				menu.trans_time = 0;
 			}
-			
-			//Handle option and selection
-			if (menu.next_page == menu.page && Trans_Idle())
-			{
-				if (!menu.page_state.net_host.type)
-				{
-					//Change option
-					if (pad_state.press & PAD_UP)
-					{
-						if (menu.select > 0)
-							menu.select--;
-						else
-							menu.select = menu_options - 1;
-					}
-					if (pad_state.press & PAD_DOWN)
-					{
-						if (menu.select < menu_options - 1)
-							menu.select++;
-						else
-							menu.select = 0;
-					}
-					
-					//Handle selection when cross is pressed
-					if (pad_state.press & (PAD_START | PAD_CROSS))
-					{
-						switch (menu.select)
-						{
-							case 0: //Port
-							case 1: //Pass
-								menu.page_state.net_host.type = true;
-								break;
-							case 2: //Host
-								if (!Network_HostPort(menu.page_state.net_host.port, menu.page_state.net_host.pass))
-								{
-									menu.next_page = MenuPage_NetOpWait;
-									menu.next_select = 0;
-									Trans_Start();
-								}
-								break;
-						}
-					}
-					
-					//Return to main menu if circle is pressed
-					if (pad_state.press & PAD_CIRCLE)
-					{
-						menu.next_page = MenuPage_Main;
-						menu.next_select = 5; //Host Server
-						Trans_Start();
-					}
-				}
-				else
-				{
-					//Stop typing when start is pressed
-					if (pad_state.press & PAD_START)
-					{
-						switch (menu.select)
-						{
-							case 0: //Port
-							case 1: //Pass
-								menu.page_state.net_host.type = false;
-								break;
-						}
-					}
-				}
-			}
-			
-			//Draw page label
-			menu.font_bold.draw(&menu.font_bold,
-				"HOST SERVER",
-				16,
-				SCREEN_HEIGHT - 32,
-				FontAlign_Left
-			);
-			
-			//Draw options
-			MenuStr_Process(&menu.page_state.net_host.port, 64 + 3 * 0, 64 + 16 * 0, "Port: %s", menu.select == 0, menu.page_state.net_host.type);
-			MenuStr_Process(&menu.page_state.net_host.pass, 64 + 3 * 1, 64 + 16 * 1, "Pass: %s", menu.select == 1, menu.page_state.net_host.type);
-			menu.font_bold.draw(&menu.font_bold, Menu_LowerIf("HOST", menu.select != 2), 64 + 3 * 2, 64 + 16 * 2, FontAlign_Left);
-			
-			//Draw background
-			Menu_DrawBack(
-				true,
-				8,
-				146 >> 1, 113 >> 1, 253 >> 1,
-				0, 0, 0
-			);
-			break;
-		}
-		case MenuPage_NetJoin:
-		{
-			const size_t menu_options = 4;
-			
-			//Initialize page
-			if (menu.page_swap)
-			{
-				menu.page_state.net_join.type = false;
-				menu.page_state.net_join.ip[0] = '\0';
-				menu.page_state.net_join.port[0] = '\0';
-				menu.page_state.net_join.pass[0] = '\0';
-			}
-			
-			//Handle option and selection
-			if (menu.next_page == menu.page && Trans_Idle())
-			{
-				if (!menu.page_state.net_join.type)
-				{
-					//Change option
-					if (pad_state.press & PAD_UP)
-					{
-						if (menu.select > 0)
-							menu.select--;
-						else
-							menu.select = menu_options - 1;
-					}
-					if (pad_state.press & PAD_DOWN)
-					{
-						if (menu.select < menu_options - 1)
-							menu.select++;
-						else
-							menu.select = 0;
-					}
-					
-					//Handle selection when cross is pressed
-					if (pad_state.press & (PAD_START | PAD_CROSS))
-					{
-						switch (menu.select)
-						{
-							case 0: //Ip
-							case 1: //Port
-							case 2: //Pass
-								menu.page_state.net_join.type = true;
-								break;
-							case 3: //Join
-								if (!Network_Join(menu.page_state.net_join.ip, menu.page_state.net_join.port, menu.page_state.net_join.pass))
-								{
-									menu.next_page = MenuPage_NetConnect;
-									menu.next_select = 0;
-									Trans_Start();
-								}
-								break;
-						}
-					}
-					
-					//Return to main menu if circle is pressed
-					if (pad_state.press & PAD_CIRCLE)
-					{
-						menu.next_page = MenuPage_Main;
-						menu.next_select = 4; //Join Server
-						Trans_Start();
-					}
-				}
-				else
-				{
-					//Stop typing when start is pressed
-					if (pad_state.press & PAD_START)
-					{
-						switch (menu.select)
-						{
-							case 0: //Join
-							case 1: //Port
-							case 2: //Pass
-								menu.page_state.net_join.type = false;
-								break;
-						}
-					}
-				}
-			}
-			
-			//Draw page label
-			menu.font_bold.draw(&menu.font_bold,
-				"JOIN SERVER",
-				16,
-				SCREEN_HEIGHT - 32,
-				FontAlign_Left
-			);
-			
-			//Draw options
-			MenuStr_Process(&menu.page_state.net_join.ip, 64 + 3 * 0, 64 + 16 * 0, "Address: %s", menu.select == 0, menu.page_state.net_join.type);
-			MenuStr_Process(&menu.page_state.net_join.port, 64 + 3 * 1, 64 + 16 * 1, "Port: %s", menu.select == 1, menu.page_state.net_join.type);
-			MenuStr_Process(&menu.page_state.net_join.pass, 64 + 3 * 2, 64 + 16 * 2, "Pass: %s", menu.select == 2, menu.page_state.net_join.type);
-			menu.font_bold.draw(&menu.font_bold, Menu_LowerIf("JOIN", menu.select != 3), 64 + 3 * 3, 64 + 16 * 3, FontAlign_Left);
-			
-			//Draw background
-			Menu_DrawBack(
-				true,
-				8,
-				146 >> 1, 113 >> 1, 253 >> 1,
-				0, 0, 0
-			);
-			break;
-		}
-		case MenuPage_NetConnect:
-		{
-			//Change state according to network state
-			if (menu.next_page == menu.page && Trans_Idle())
-			{
-				if (!Network_Connected())
-				{
-					//Disconnected
-					menu.next_page = MenuPage_NetFail;
-					menu.next_select = 0;
-					Trans_Start();
-				}
-				else if (Network_Allowed())
-				{
-					//Allowed to join
-					menu.next_page = MenuPage_NetLobby;
-					menu.next_select = 0;
-					Trans_Start();
-				}
-			}
-			
-			//Draw page label
-			menu.font_bold.draw(&menu.font_bold,
-				"CONNECTING",
-				SCREEN_WIDTH2,
-				SCREEN_HEIGHT2 - 8,
-				FontAlign_Center
-			);
-			
-			//Draw background
-			Menu_DrawBack(
-				true,
-				8,
-				113 >> 1, 146 >> 1, 253 >> 1,
-				0, 0, 0
-			);
-			break;
-		}
-		case MenuPage_NetOpWait:
-		{
-			//Change state according to network state
-			if (menu.next_page == menu.page && Trans_Idle())
-			{
-				if (!Network_Connected())
-				{
-					//Disconnected
-					menu.next_page = MenuPage_NetFail;
-					menu.next_select = 0;
-					Trans_Start();
-				}
-				else if (Network_HasPeer())
-				{
-					//Peer has joined
-					menu.next_page = MenuPage_NetOp;
-					menu.next_select = 0;
-					Trans_Start();
-				}
-			}
-			
-			//Draw page label
-			menu.font_bold.draw(&menu.font_bold,
-				"WAITING FOR PEER",
-				SCREEN_WIDTH2,
-				SCREEN_HEIGHT2 - 8,
-				FontAlign_Center
-			);
-			
-			//Draw background
-			Menu_DrawBack(
-				true,
-				8,
-				113 >> 1, 146 >> 1, 253 >> 1,
-				0, 0, 0
-			);
-			break;
-		}
-		case MenuPage_NetOp:
-		{
+
 			static const struct
 			{
-				boolean diff;
-				StageId stage;
 				const char *text;
+				void (*func)();
 			} menu_options[] = {
-				//{StageId_4_4, "TEST"},
-				{true,  StageId_1_4, "TUTORIAL"},
-				{true,  StageId_1_1, "BOPEEBO"},
-				{true,  StageId_1_2, "FRESH"},
-				{true,  StageId_1_3, "DADBATTLE"},
-				{true,  StageId_2_1, "SPOOKEEZ"},
-				{true,  StageId_2_2, "SOUTH"},
-				{true,  StageId_2_3, "MONSTER"},
-				{true,  StageId_3_1, "PICO"},
-				{true,  StageId_3_2, "PHILLY NICE"},
-				{true,  StageId_3_3, "BLAMMED"},
-				{true,  StageId_4_1, "SATIN PANTIES"},
-				{true,  StageId_4_2, "HIGH"},
-				{true,  StageId_4_3, "MILF"},
-				{true,  StageId_5_1, "COCOA"},
-				{true,  StageId_5_2, "EGGNOG"},
-				{true,  StageId_5_3, "WINTER HORRORLAND"},
-				{true,  StageId_6_1, "SENPAI"},
-				{true,  StageId_6_2, "ROSES"},
-				{true,  StageId_6_3, "THORNS"},
-				{true,  StageId_7_1, "UGH"},
-				{true,  StageId_7_2, "GUNS"},
-				{true,  StageId_7_3, "STRESS"},
-				{false, StageId_Kapi_1, "WOCKY"},
-				{false, StageId_Kapi_2, "BEATHOVEN"},
-				{false, StageId_Kapi_3, "HAIRBALL"},
-				{false, StageId_Kapi_4, "NYAW"},
-				{true,  StageId_Clwn_1, "IMPROBABLE OUTSET"},
-				{true,  StageId_Clwn_2, "MADNESS"},
-				{true,  StageId_Clwn_3, "HELLCLOWN"},
-				{false, StageId_Clwn_4, "EXPURGATION"},
-				{false, StageId_2_4, "CLUCKED"},
+				{"SAVE", WriteSave},
+				{"LOAD", ReadSave},
+				{"RESET", DefaultSettings},
 			};
-			
+
 			//Initialize page
 			if (menu.page_swap)
 			{
-				menu.scroll = COUNT_OF(menu_options) * FIXED_DEC(24 + SCREEN_HEIGHT2,1);
-				menu.page_param.stage.diff = StageDiff_Normal;
-				menu.page_state.net_op.swap = false;
+				menu.select = 0;
+				menu.scroll = 0;
 			}
 			
 			//Handle option and selection
 			if (menu.next_page == menu.page && Trans_Idle())
 			{
-				//Check network state
-				if (!Network_Connected())
-				{
-					//Disconnected
-					menu.next_page = MenuPage_NetFail;
-					menu.next_select = 0;
-					Trans_Start();
-				}
-				else if (!Network_HasPeer())
-				{
-					//Peer disconnected
-					menu.next_page = MenuPage_NetOpWait;
-					menu.next_select = 0;
-					Trans_Start();
-				}
+				menu.select = Menu_Scroll(menu.select, COUNT_OF(menu_options) - 1, &menu.sounds[0]);
 				
-				//Change option
-				if (pad_state.press & PAD_UP)
+				//Go to option when cross is pressed
+				if (pad_state.press & (PAD_CROSS | PAD_START))
 				{
-					if (menu.select > 0)
-						menu.select--;
-					else
-						menu.select = COUNT_OF(menu_options) - 1;
+					menu_options[menu.select].func();
+					menu.trans_time = FIXED_UNIT;
+					Audio_PlaySound(menu.sounds[1], 80);
 				}
-				if (pad_state.press & PAD_DOWN)
+
+				//Return to main menu if circle is pressed
+				if (pad_state.press & PAD_CIRCLE)
 				{
-					if (menu.select < COUNT_OF(menu_options) - 1)
-						menu.select++;
-					else
-						menu.select = 0;
+					//Play Cancel Sound
+					Audio_PlaySound(menu.sounds[2], 80);
+
+					menu.page = menu.next_page = MenuPage_Options;
 				}
-				
-				//Select option if cross is pressed
-				if (pad_state.press & (PAD_START | PAD_CROSS))
-				{
-					//Load stage
-					Network_SetReady(false);
-					stage.mode = menu.page_state.net_op.swap ? StageMode_Net2 : StageMode_Net1;
-					menu.next_page = MenuPage_Stage;
-					menu.page_param.stage.id = menu_options[menu.select].stage;
-					if (!menu_options[menu.select].diff)
-						menu.page_param.stage.diff = StageDiff_Hard;
-					menu.page_param.stage.story = false;
-					Trans_Start();
-				}
-				
-				//Swap characters if triangle is pressed
-				if (pad_state.press & PAD_TRIANGLE)
-					menu.page_state.net_op.swap ^= true;
 			}
 			
-			//Draw op controls
-			const char *control_txt;
-			
-			control_txt = menu.page_state.net_op.swap ? "You will be Player 2. Press Triangle to swap." : "You will be Player 1. Press Triangle to swap.";
-			menu.font_arial.draw_col(&menu.font_arial, control_txt, 24, SCREEN_HEIGHT - 24 - 12, FontAlign_Left, 0x80, 0x80, 0x80);
-			menu.font_arial.draw_col(&menu.font_arial, control_txt, 24 + 1, SCREEN_HEIGHT - 24 - 12 + 1, FontAlign_Left, 0x00, 0x00, 0x00);
-			
-			//Draw difficulty selector
-			if (menu_options[menu.select].diff)
-				Menu_DifficultySelector(SCREEN_WIDTH - 100, SCREEN_HEIGHT2 - 48);
-			
 			//Draw options
-			s32 next_scroll = menu.select * FIXED_DEC(24,1);
+			s32 next_scroll = 0;
 			menu.scroll += (next_scroll - menu.scroll) >> 4;
-			
-			for (u8 i = 0; i < COUNT_OF(menu_options); i++)
+
+			if (!menu.trans_time)
 			{
-				//Get position on screen
-				s32 y = (i * 24) - 8 - (menu.scroll >> FIXED_SHIFT);
-				if (y <= -SCREEN_HEIGHT2 - 8)
-					continue;
-				if (y >= SCREEN_HEIGHT2 + 8)
-					break;
-				
+				for (u8 i = 0; i < COUNT_OF(menu_options); i++)
+				{
+					//Get position on screen
+					s32 y = (i * 24) - 8 - (menu.scroll >> FIXED_SHIFT);
+					if (y <= -SCREEN_HEIGHT2 - 8)
+						continue;
+					if (y >= SCREEN_HEIGHT2 + 8)
+						break;
+					
+					//Draw text
+					menu.font_bold.draw_col(&menu.font_bold,
+						menu_options[i].text,
+						SCREEN_WIDTH2,
+						SCREEN_HEIGHT2 + y - 8,
+						FontAlign_Center,
+						(menu.select == i) ? 128 : 64,
+						(menu.select == i) ? 128 : 64,
+						(menu.select == i) ? 128 : 64
+					);
+				}
+			}
+
+			else if (animf_count & 2)
+			{
 				//Draw text
 				menu.font_bold.draw(&menu.font_bold,
-					Menu_LowerIf(menu_options[i].text, menu.select != i),
-					48 + (y >> 2),
-					SCREEN_HEIGHT2 + y - 8,
-					FontAlign_Left
+					menu_options[menu.select].text,
+					SCREEN_WIDTH2,
+					SCREEN_HEIGHT2 + (menu.select * 24) - 8 - (menu.scroll >> FIXED_SHIFT) - 8,
+					FontAlign_Center
 				);
 			}
 			
@@ -1596,109 +1434,23 @@ void Menu_Tick(void)
 			Menu_DrawBack(
 				true,
 				8,
-				113 >> 1, 253 >> 1, 146 >> 1,
+				253 / 2, 113 / 2, 155 / 2,
 				0, 0, 0
 			);
 			break;
 		}
-		case MenuPage_NetLobby:
-		{
-			//Check network state
-			if (menu.next_page == menu.page && Trans_Idle())
-			{
-				if (!Network_Connected())
-				{
-					//Disconnected
-					menu.next_page = MenuPage_NetFail;
-					menu.next_select = 0;
-					Trans_Start();
-				}
-			}
-			
-			//Draw page label
-			menu.font_bold.draw(&menu.font_bold,
-				"WAITING FOR HOST",
-				SCREEN_WIDTH2,
-				SCREEN_HEIGHT2 - 8,
-				FontAlign_Center
-			);
-			
-			//Draw background
-			Menu_DrawBack(
-				true,
-				8,
-				253 >> 1, 146 >> 1, 113 >> 1,
-				0, 0, 0
-			);
-			break;
-		}
-		case MenuPage_NetFail:
-		{
-			//Return to main menu if circle or start is pressed
-			if (menu.next_page == menu.page && Trans_Idle())
-			{
-				if (pad_state.press & (PAD_CIRCLE | PAD_START))
-				{
-					menu.next_page = MenuPage_Main;
-					menu.next_select = 0;
-					Trans_Start();
-				}
-			}
-			
-			//Draw page label
-			menu.font_bold.draw(&menu.font_bold,
-				"DISCONNECTED",
-				SCREEN_WIDTH2,
-				SCREEN_HEIGHT2 - 8,
-				FontAlign_Center
-			);
-			
-			//Draw background
-			Menu_DrawBack(
-				true,
-				8,
-				253 >> 1, 30 >> 1, 15 >> 1,
-				0, 0, 0
-			);
-			break;
-		}
-		case MenuPage_NetInitFail:
-		{
-			//Return to main menu if circle or start is pressed
-			if (menu.next_page == menu.page && Trans_Idle())
-			{
-				if (pad_state.press & (PAD_CIRCLE | PAD_START))
-				{
-					menu.next_page = MenuPage_Main;
-					menu.next_select = 0;
-					Trans_Start();
-				}
-			}
-			
-			//Draw page label
-			menu.font_bold.draw(&menu.font_bold,
-				"WSA INIT FAILED",
-				SCREEN_WIDTH2,
-				SCREEN_HEIGHT2 - 8,
-				FontAlign_Center
-			);
-			
-			//Draw background
-			Menu_DrawBack(
-				true,
-				8,
-				253 >> 1, 30 >> 1, 15 >> 1,
-				0, 0, 0
-			);
-			break;
-		}
-	#endif
+
 		case MenuPage_Stage:
 		{
-			//Unload menu state and load stage
+			//Unload menu state
 			Menu_Unload();
-			Stage_LoadScr(menu.page_param.stage.id, menu.page_param.stage.diff, menu.page_param.stage.story);
-			return;
+			
+			//Load new stage
+			LoadScr_Start();
+			Stage_Load(menu.page_param.stage.id, menu.page_param.stage.diff, menu.page_param.stage.story);
+			gameloop = GameLoop_Stage;
+			LoadScr_End();
+			break;
 		}
 		default:
 			break;
